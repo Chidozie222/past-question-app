@@ -1,0 +1,197 @@
+// This is your Prisma schema file for the Past Question App
+// Database: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum QuestionType {
+  OBJECTIVE
+  THEORY
+}
+
+enum AttemptMode {
+  STUDY
+  EXAM
+}
+
+enum AttemptStatus {
+  ACTIVE
+  MARKING
+  DONE
+}
+
+enum ResourceType {
+  PDF
+  VIDEO
+  AUDIO
+}
+
+// ─────────────────────────────────────────────────────────────
+// USER
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id                 String    @id @default(cuid())
+  name               String
+  email              String    @unique
+  password           String
+  role               Role      @default(STUDENT)
+  refreshToken       String?
+  resetToken         String?
+  resetTokenExpiry   DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  attempts           Attempt[]
+
+  @@map("users")
+}
+
+// ─────────────────────────────────────────────────────────────
+// COURSE
+// ─────────────────────────────────────────────────────────────
+
+model Course {
+  id        String   @id @default(cuid())
+  code      String   @unique
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  papers    Paper[]
+  resources Resource[]
+
+  @@map("courses")
+}
+
+// ─────────────────────────────────────────────────────────────
+// PAPER  (one past exam = one paper)
+// ─────────────────────────────────────────────────────────────
+
+model Paper {
+  id          String   @id @default(cuid())
+  courseId    String
+  year        Int
+  duration    Int      // minutes
+  totalMarks  Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  course      Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questions   Question[]
+  attempts    Attempt[]
+
+  @@unique([courseId, year])
+  @@map("papers")
+}
+
+// ─────────────────────────────────────────────────────────────
+// QUESTION
+// ─────────────────────────────────────────────────────────────
+
+model Question {
+  id            String       @id @default(cuid())
+  paperId       String
+  type          QuestionType
+  text          String
+  // Objective only
+  options       String[]     // e.g. ["A. ...", "B. ...", "C. ...", "D. ..."]
+  correctOption String?      // e.g. "A"
+  explanation   String?
+  // Theory only
+  modelAnswer   String?
+  // Common
+  marks         Int
+  order         Int          // display order within the paper
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  paper         Paper    @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  answers       Answer[]
+
+  @@map("questions")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ATTEMPT
+// ─────────────────────────────────────────────────────────────
+
+model Attempt {
+  id          String        @id @default(cuid())
+  userId      String
+  paperId     String
+  mode        AttemptMode
+  status      AttemptStatus @default(ACTIVE)
+  startTime   DateTime      @default(now())
+  endTime     DateTime?     // set at creation for EXAM mode (startTime + duration)
+  submittedAt DateTime?
+  score       Float?        // total marks awarded
+  percentage  Float?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paper       Paper    @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  answers     Answer[]
+
+  @@map("attempts")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ANSWER  (one row per question per attempt)
+// ─────────────────────────────────────────────────────────────
+
+model Answer {
+  id              String   @id @default(cuid())
+  attemptId       String
+  questionId      String
+  // Objective
+  selectedOption  String?  // e.g. "A"
+  isCorrect       Boolean?
+  // Theory
+  theoryAnswer    String?
+  aiFeedback      String?
+  // Common
+  marksAwarded    Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  attempt         Attempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question        Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@map("answers")
+}
+
+// ─────────────────────────────────────────────────────────────
+// RESOURCE  (library PDFs, video links, audio links)
+// ─────────────────────────────────────────────────────────────
+
+model Resource {
+  id        String       @id @default(cuid())
+  courseId  String
+  title     String
+  type      ResourceType
+  url       String
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  course    Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@map("resources")
+}
